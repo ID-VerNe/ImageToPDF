@@ -1,0 +1,15 @@
+[package]
+name = "img2pdf-core"
+version.workspace = true
+edition.workspace = true
+description = "图片转 PDF 渲染内核（纯 Rust，不依赖原版 DLL）"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = [
+    "jpeg", "png", "gif", "bmp", "tiff", "webp", "ico",
+] }
+flate2 = "1.0"
+thiserror = "2"
+walkdir = "2"
+subsetter = "0.2"
+ttf-parser = "0.25"

@@ -1,0 +1,19 @@
+[package]
+name = "img2pdf-gui"
+version.workspace = true
+edition.workspace = true
+description = "图片转 PDF 图形界面（egui）"
+
+[[bin]]
+name = "img2pdf-gui"
+path = "src/main.rs"
+
+[dependencies]
+img2pdf-core = { path = "../img2pdf-core" }
+eframe = "0.29"
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[build-dependencies]
+winresource = "0.1"
+

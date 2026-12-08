@@ -1,0 +1,8 @@
+[package]
+name = "img2pdf-legacy"
+version.workspace = true
+edition.workspace = true
+description = "原版 Image2PDF.dll 的 ABI 探针（32 位专用，默认仅编译占位实现）"
+
+[dependencies]
+thiserror = "2"

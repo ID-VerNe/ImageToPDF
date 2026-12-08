@@ -1,0 +1,7 @@
+/target
+/dist
+/analysis
+*.pdf
+samples/gui*.png
+samples/*prev*.png
+samples/preview*.png

@@ -1,0 +1,16 @@
+[package]
+name = "img2pdf-cli"
+version.workspace = true
+edition.workspace = true
+description = "图片转 PDF 命令行工具"
+
+[[bin]]
+name = "img2pdf"
+path = "src/main.rs"
+
+[dependencies]
+img2pdf-core = { path = "../img2pdf-core" }
+clap = { version = "4", features = ["derive"] }
+
+[build-dependencies]
+winresource = "0.1"

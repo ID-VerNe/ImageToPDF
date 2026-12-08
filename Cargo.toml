@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/img2pdf-core",
+    "crates/img2pdf-cli",
+    "crates/img2pdf-gui",
+    "crates/img2pdf-legacy",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+

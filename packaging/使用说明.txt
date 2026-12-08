@@ -1,0 +1,49 @@
+图片转 PDF（Rust 版）0.2.0
+==================================================
+
+绿色版，免安装：把整个文件夹拷走即可用，不需要 VC9 运行库，也不需要 .NET。
+
+一、图形界面
+  双击 img2pdf-gui.exe
+  1. 「添加图片」或直接把图片/文件夹拖进窗口（也支持多选）
+  2. 列表里用 ↑ ↓ 调顺序，✕ 移除
+  3. 右侧设置：页面大小、横板/双页、边距、DPI、图片编码、PDF 属性、文字水印
+  4. 底部填输出路径（默认在第一张图旁边），点「开始转换」，或按 Ctrl+Enter
+
+  也可以带参数直接打开：
+    img2pdf-gui.exe 图片1.jpg 图片2.jpg
+    img2pdf-gui.exe --watermark "内部资料 第%NUMBER%页" D:\照片
+
+二、命令行
+  img2pdf.exe -o 相册.pdf D:\照片
+  img2pdf.exe -o out.pdf --page a4 --margin-v 12 --margin-h 10 --title "春游" *.jpg
+
+  常用参数：
+    --page image|a1|a2|a3|a4|a5|a6|b5|letter|legal|ledger|11x17
+    --landscape            横板页面
+    --double               双页页面（两张图并排一页）
+    --no-fit / --no-rotate 关闭「适合页面」/「自动旋转」
+    --margin-v / --margin-h  垂直 / 水平边距（毫米）
+    --dpi N                0 表示按 96 DPI 自动换算
+    --quality 1-100        JPEG 压缩比率
+    --max-width / --max-height  最大像素尺寸
+    --encode keep|jpeg|jpeg-gray|png
+    --title/--subject/--author/--creator/--keywords
+    --no-bookmark          不生成书签
+    --watermark "文本"     文字水印，支持 %FileName% / %NUMBER% 变量
+    --watermark-size 20    字号（磅）
+    --watermark-color "#808080"
+    --watermark-opacity 0.5
+    --watermark-x / --watermark-y  水印左下角位置（毫米）
+    --watermark-font PATH  指定 .ttf/.ttc；默认自动挑系统中文字体
+    --json                 输出机器可读摘要
+
+三、中文水印
+  水印默认使用系统里的等线/黑体（C:\Windows\Fonts\Deng.ttf、simhei.ttf 等），
+  只把用到的字形裁出来嵌进 PDF（通常几十 KB），文字可复制、可搜索。
+  想换字体就加 --watermark-font，或在界面里点「字体」旁的 … 选 .ttf/.ttc。
+
+四、已知限制
+  - 暂不支持图片水印；不支持 HEIC/AVIF（需要另挂解码器）
+  - 不读 EXIF 方向，手机竖拍照片可能需要在界面里旋转源图
+  - 只写 PDF 1.7，不做 PDF/A、加密、签名
