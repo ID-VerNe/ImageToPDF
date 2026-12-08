@@ -53,6 +53,21 @@ struct LoadedImage {
     payload: Payload,
 }
 
+/// 已嵌入的图片水印（同一个 XObject 在所有页面复用）。
+struct LoadedWatermark {
+    id: u32,
+    name: &'static str,
+    /// 水印尺寸（磅）
+    w_pt: f32,
+    h_pt: f32,
+    opacity: f32,
+    x_pt: f32,
+    y_pt: f32,
+    rotate: f32,
+    tile: bool,
+    gap_pt: f32,
+}
+
 pub fn convert(items: &[PathBuf], opts: &Options, out: &Path) -> Result<Report, Error> {
     if items.is_empty() {
         return Err(Error::Other("没有输入图片".into()));
@@ -82,10 +97,6 @@ pub fn convert(items: &[PathBuf], opts: &Options, out: &Path) -> Result<Report, 
     let mut pdf = Pdf::new();
     let catalog = pdf.reserve();
     let pages_id = pdf.reserve();
-
-    let font_id = pdf.dict(
-        "/Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding",
-    );
 
     // 水印文本按页预展开：字体子集必须一次性收集所有页面用到的字符。
     let wm_texts: Vec<String> = match &opts.watermark {
@@ -136,6 +147,73 @@ pub fn convert(items: &[PathBuf], opts: &Options, out: &Path) -> Result<Report, 
     } else {
         None
     };
+
+    // 图片水印：解码一次、嵌入一个 XObject（含 alpha 的走 SMask），所有页面复用。
+    let wm_image = match &opts.image_watermark {
+        Some(iw) if !iw.path.trim().is_empty() => {
+            let path = Path::new(iw.path.trim());
+            if !path.is_file() {
+                return Err(Error::Other(format!("水印图片不存在：{}", iw.path)));
+            }
+            let data = std::fs::read(path).map_err(|e| Error::Io {
+                path: path.to_path_buf(),
+                source: e,
+            })?;
+            let img = ImageReader::new(std::io::Cursor::new(&data))
+                .with_guessed_format()
+                .map_err(|e| Error::Io {
+                    path: path.to_path_buf(),
+                    source: e,
+                })?
+                .decode()
+                .map_err(|e| Error::Decode {
+                    path: path.to_path_buf(),
+                    source: e,
+                })?;
+            let rgba = img.to_rgba8();
+            let (w_px, h_px) = (rgba.width(), rgba.height());
+            let mut rgb = Vec::with_capacity((w_px * h_px * 3) as usize);
+            let mut alpha = Vec::with_capacity((w_px * h_px) as usize);
+            let mut has_alpha = false;
+            for p in rgba.pixels() {
+                rgb.extend_from_slice(&p.0[0..3]);
+                alpha.push(p.0[3]);
+                if p.0[3] != 255 {
+                    has_alpha = true;
+                }
+            }
+            let id = pdf::image_xobject_rgba(
+                &mut pdf,
+                w_px,
+                h_px,
+                &rgb,
+                if has_alpha { Some(&alpha) } else { None },
+            );
+            let w_pt = mm_to_pt(if iw.width_mm > 0.0 { iw.width_mm } else { 40.0 });
+            let h_pt = w_pt * h_px as f32 / w_px as f32;
+            Some(LoadedWatermark {
+                id,
+                name: "Wm1",
+                w_pt,
+                h_pt,
+                opacity: iw.opacity.clamp(0.0, 1.0),
+                x_pt: mm_to_pt(iw.x_mm.max(0.0)),
+                y_pt: mm_to_pt(iw.y_mm.max(0.0)),
+                rotate: iw.rotate_deg,
+                tile: iw.tile,
+                gap_pt: mm_to_pt(iw.gap_mm.max(1.0)),
+            })
+        }
+        _ => None,
+    };
+
+    let gs_img_id = wm_image.as_ref().map(|w| {
+        pdf.dict(&format!(
+            "/Type /ExtGState /ca {} /CA {}",
+            pdf::num(w.opacity),
+            pdf::num(w.opacity)
+        ))
+    });
 
     let mut page_ids = Vec::with_capacity(groups.len());
     let mut page_titles: Vec<String> = Vec::with_capacity(groups.len());
@@ -219,19 +297,52 @@ pub fn convert(items: &[PathBuf], opts: &Options, out: &Path) -> Result<Report, 
             );
         }
 
+        // 图片水印：单次放置或按间距平铺
+        if let Some(wm) = &wm_image {
+            xobjects.push((wm.name.to_string(), wm.id));
+            let mut y = wm.y_pt;
+            'rows: loop {
+                let mut x = wm.x_pt;
+                loop {
+                    let cx = x + wm.w_pt / 2.0;
+                    let cy = y + wm.h_pt / 2.0;
+                    contents.draw_image_gs("GS2", wm.name, cx, cy, wm.w_pt, wm.h_pt, wm.rotate);
+                    if !wm.tile {
+                        break;
+                    }
+                    x += wm.w_pt + wm.gap_pt;
+                    if x + wm.w_pt > page_w {
+                        break;
+                    }
+                }
+                if !wm.tile {
+                    break;
+                }
+                y += wm.h_pt + wm.gap_pt;
+                if y + wm.h_pt > page_h {
+                    break 'rows;
+                }
+            }
+        }
+
         let content_id = pdf.stream("", contents.bytes());
         let mut res = String::from("/XObject << ");
         for (name, id) in &xobjects {
             res.push_str(&format!("/{} {} 0 R ", name, id));
         }
-        res.push_str(">> /Font << /F1 ");
-        res.push_str(&format!("{} 0 R", font_id));
+        res.push_str(">>");
         if let Some((id, _)) = &wm_font {
-            res.push_str(&format!(" /Fw1 {} 0 R", id));
+            res.push_str(&format!(" /Font << /Fw1 {} 0 R >>", id));
         }
-        res.push_str(" >>");
+        let mut gs_entries = String::new();
         if let Some(gs) = gs_id {
-            res.push_str(&format!(" /ExtGState << /GS1 {} 0 R >>", gs));
+            gs_entries.push_str(&format!("/GS1 {} 0 R ", gs));
+        }
+        if let Some(gs) = gs_img_id {
+            gs_entries.push_str(&format!("/GS2 {} 0 R ", gs));
+        }
+        if !gs_entries.is_empty() {
+            res.push_str(&format!(" /ExtGState << {}>>", gs_entries));
         }
 
         let page_id = pdf.add(
@@ -416,32 +527,32 @@ fn load_image(path: &Path, opts: &Options) -> Result<LoadedImage, Error> {
         .to_ascii_lowercase();
 
     let want_resize = opts.max_width > 0 || opts.max_height > 0;
+    let is_jpeg = matches!(ext.as_str(), "jpg" | "jpeg" | "jpe");
+
+    // 一次读入字节：JPEG 直通和 EXIF 方向都要用到。
+    let data = std::fs::read(path).map_err(|e| Error::Io {
+        path: path.to_path_buf(),
+        source: e,
+    })?;
+    let orientation = exif_orientation(&data);
 
     // JPEG 直通：不解码，直接把原始扫描数据写进 /DCTDecode。
-    if matches!(ext.as_str(), "jpg" | "jpeg" | "jpe")
-        && opts.encode == ImageEncode::Keep
-        && !want_resize
-    {
-        if let Ok(data) = std::fs::read(path) {
-            if let Some((w, h, comps)) = jpeg_info(&data) {
-                return Ok(LoadedImage {
-                    path: path.to_path_buf(),
-                    px_w: w,
-                    px_h: h,
-                    payload: Payload::Jpeg {
-                        data,
-                        gray: comps == 1,
-                    },
-                });
-            }
+    // 注意：带 EXIF 旋转的照片不能直通，否则图片在 PDF 里是躺着的。
+    if is_jpeg && opts.encode == ImageEncode::Keep && !want_resize && orientation <= 1 {
+        if let Some((w, h, comps)) = jpeg_info(&data) {
+            return Ok(LoadedImage {
+                path: path.to_path_buf(),
+                px_w: w,
+                px_h: h,
+                payload: Payload::Jpeg {
+                    data,
+                    gray: comps == 1,
+                },
+            });
         }
     }
 
-    let img = ImageReader::open(path)
-        .map_err(|e| Error::Io {
-            path: path.to_path_buf(),
-            source: e,
-        })?
+    let img = ImageReader::new(std::io::Cursor::new(&data))
         .with_guessed_format()
         .map_err(|e| Error::Io {
             path: path.to_path_buf(),
@@ -453,8 +564,58 @@ fn load_image(path: &Path, opts: &Options) -> Result<LoadedImage, Error> {
             source: e,
         })?;
 
+    let img = orient(img, orientation);
     let img = maybe_resize(img, opts);
     encode(img, path, &ext, opts)
+}
+
+/// 读取 EXIF 的 Orientation 标签（1-8）；读不到就当 1。
+fn exif_orientation(data: &[u8]) -> u8 {
+    let reader = exif::Reader::new();
+    let exif = match reader.read_from_container(&mut std::io::Cursor::new(data)) {
+        Ok(e) => e,
+        Err(_) => return 1,
+    };
+    let field = match exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY) {
+        Some(f) => f,
+        None => return 1,
+    };
+    match field.value {
+        exif::Value::Short(ref v) if !v.is_empty() => v[0] as u8,
+        exif::Value::Long(ref v) if !v.is_empty() => v[0] as u8,
+        _ => 1,
+    }
+}
+
+/// 按 EXIF Orientation 旋正/镜像图片，返回显示方向正确的图。
+///
+/// 1 原样、2 水平镜像、3 旋转 180°、4 垂直镜像、5 转置、6 顺时针 90°、
+/// 7 反转置、8 逆时针 90°。4-8 会交换宽高。
+fn orient(img: DynamicImage, o: u8) -> DynamicImage {
+    if !(2..=8).contains(&o) {
+        return img;
+    }
+    let src = img.to_rgba8();
+    let (w, h) = src.dimensions();
+    let swap = o >= 5;
+    let (nw, nh) = if swap { (h, w) } else { (w, h) };
+    let mut out = image::RgbaImage::new(nw, nh);
+    for y in 0..nh {
+        for x in 0..nw {
+            let (sx, sy) = match o {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (y, h - 1 - x),
+                7 => (w - 1 - y, h - 1 - x),
+                8 => (w - 1 - y, x),
+                _ => (x, y),
+            };
+            out.put_pixel(x, y, *src.get_pixel(sx, sy));
+        }
+    }
+    DynamicImage::ImageRgba8(out)
 }
 
 fn maybe_resize(img: DynamicImage, opts: &Options) -> DynamicImage {

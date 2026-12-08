@@ -51,6 +51,10 @@ img2pdf -o out.pdf --watermark "内部资料 第%NUMBER%页" --watermark-opacity
 # 指定水印字体（默认自动挑系统里的等线/黑体）
 img2pdf -o out.pdf --watermark "样张" --watermark-font C:\Windows\Fonts\simhei.ttf *.jpg
 
+# 图片水印（PNG 透明通道保留，可平铺）
+img2pdf -o out.pdf --image-watermark logo.png --image-watermark-width 30 --image-watermark-opacity 0.25 `
+       --image-watermark-rotate 15 --image-watermark-tile *.jpg
+
 # 机器可读输出
 img2pdf -o out.pdf --json .\photos
 ```
@@ -58,6 +62,7 @@ img2pdf -o out.pdf --json .\photos
 `--page` 取值：`image/a1/a2/a3/a4/a5/a6/b5/letter/legal/ledger/11x17`。
 `--encode` 取值：`keep/jpeg/jpeg-gray/png`。
 `--watermark-font`：`.ttf/.ttc`，None 时按 `Deng.ttf → simhei.ttf → msyh.ttc → simsun.ttc` 顺序找。
+图片水印的其余参数：`--image-watermark-opacity/--image-watermark-x/--image-watermark-y/--image-watermark-gap`。
 
 ## GUI
 
@@ -87,15 +92,14 @@ powershell -ExecutionPolicy Bypass -File tools\package.ps1
 | PDF 标题/主题/作者/创建者/关键字 | ✅ | ✅ |
 | 书签（每页一条） | ✅ | ✅ |
 | 文字水印（颜色/字号/位置/透明度/变量） | ✅ | ✅（含中文，TTF 子集） |
-| 图片水印 | ✅ | ⏳ |
+| 图片水印 | ✅ | ✅（PNG 透明、平铺、旋转、透明度） |
+| EXIF 方向自动校正 | ✅ | ✅ |
 | 图片列表拖动排序 | ✅ | ✅（↑↓ 按钮） |
 | 命令行批处理 | ❌（只有 `/makepdf` 弹窗模式） | ✅ |
 | 64 位 / 无 VC9 运行时依赖 | ❌ | ✅ |
 
 ## 已知限制
 
-- **图片水印**：原版有，这里还没做。
-- **EXIF 方向**：目前不读 EXIF，手机竖拍照片可能需要在 GUI 里手动调整。
 - **HEIC/AVIF**：`image` crate 不默认支持，需另挂解码器。
 - **PDF/A、加密、签名**：原版也没有，未实现。
 

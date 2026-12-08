@@ -1774,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "img2pdf-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "img2pdf-core",
@@ -1783,10 +1783,11 @@ dependencies = [
 
 [[package]]
 name = "img2pdf-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "image",
+ "kamadak-exif",
  "subsetter",
  "thiserror 2.0.21",
  "ttf-parser",
@@ -1795,7 +1796,7 @@ dependencies = [
 
 [[package]]
 name = "img2pdf-gui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "eframe",
  "image",
@@ -1806,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "img2pdf-legacy"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1913,6 +1914,15 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kamadak-exif"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8772c92c0f41c4a672cbdee6728253e5ae8fcc1c5eb5c6c676579565684bbf68"
+dependencies = [
+ "mutate_once",
 ]
 
 [[package]]
@@ -2088,6 +2098,12 @@ dependencies = [
  "num-traits",
  "pxfm",
 ]
+
+[[package]]
+name = "mutate_once"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "naga"

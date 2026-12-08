@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, ValueEnum};
-use img2pdf_core::options::{ImageEncode, PageSize, TextWatermark};
+use img2pdf_core::options::{ImageEncode, ImageWatermark, PageSize, TextWatermark};
 use img2pdf_core::{convert_paths, Options};
 
 #[derive(Parser, Debug)]
@@ -93,10 +93,12 @@ struct Cli {
     #[arg(long, default_value = "#808080")]
     watermark_color: String,
 
-    #[arg(long, default_value_t = 0.0)]
+    /// 水印左下角位置：X（毫米，默认 10）
+    #[arg(long, default_value_t = 10.0)]
     watermark_x: f32,
 
-    #[arg(long, default_value_t = 0.0)]
+    /// 水印左下角位置：Y（毫米，默认 10）
+    #[arg(long, default_value_t = 10.0)]
     watermark_y: f32,
 
     #[arg(long, default_value_t = 0.5)]
@@ -105,6 +107,35 @@ struct Cli {
     /// 水印字体文件（.ttf/.ttc）；默认自动选系统中文字体
     #[arg(long, value_name = "PATH")]
     watermark_font: Option<String>,
+
+    /// 图片水印：logo 路径（PNG/JPG，PNG 透明通道会保留）
+    #[arg(long, value_name = "PATH")]
+    image_watermark: Option<String>,
+
+    /// 图片水印宽度（毫米），0 = 40mm
+    #[arg(long, default_value_t = 40.0)]
+    image_watermark_width: f32,
+
+    #[arg(long, default_value_t = 0.3)]
+    image_watermark_opacity: f32,
+
+    #[arg(long, default_value_t = 10.0)]
+    image_watermark_x: f32,
+
+    #[arg(long, default_value_t = 10.0)]
+    image_watermark_y: f32,
+
+    /// 图片水印旋转角度（逆时针）
+    #[arg(long, default_value_t = 0.0)]
+    image_watermark_rotate: f32,
+
+    /// 平铺整页
+    #[arg(long)]
+    image_watermark_tile: bool,
+
+    /// 平铺间距（毫米）
+    #[arg(long, default_value_t = 10.0)]
+    image_watermark_gap: f32,
 
     /// 输出 JSON 摘要
     #[arg(long)]
@@ -225,6 +256,7 @@ fn main() -> ExitCode {
         keywords: cli.keywords,
         bookmark: !cli.no_bookmark,
         watermark: None,
+        image_watermark: None,
     };
 
     if let Some(text) = cli.watermark {
@@ -238,6 +270,19 @@ fn main() -> ExitCode {
             rotate_deg: 0.0,
             expand_variables: true,
             font_path: cli.watermark_font,
+        });
+    }
+
+    if let Some(path) = cli.image_watermark {
+        opts.image_watermark = Some(ImageWatermark {
+            path,
+            width_mm: cli.image_watermark_width,
+            opacity: cli.image_watermark_opacity,
+            x_mm: cli.image_watermark_x,
+            y_mm: cli.image_watermark_y,
+            rotate_deg: cli.image_watermark_rotate,
+            tile: cli.image_watermark_tile,
+            gap_mm: cli.image_watermark_gap,
         });
     }
 

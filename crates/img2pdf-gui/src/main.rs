@@ -1,10 +1,13 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use img2pdf_core::options::{ImageEncode, PageSize, TextWatermark};
+use img2pdf_core::options::{ImageEncode, ImageWatermark, PageSize, TextWatermark};
 use img2pdf_core::{convert, scan, Options};
 
 fn main() -> eframe::Result<()> {
+    enable_dpi_awareness();
     // 支持 `img2pdf-gui.exe [--watermark 文本] [--watermark-font 路径] 图片/目录 ...`
     // 直接把文件带进界面（也方便“打开方式”）。
     let startup = parse_startup();
@@ -46,12 +49,35 @@ fn parse_startup() -> Startup {
                     startup.watermark_font = Some(v.to_string_lossy().into_owned());
                 }
             }
+            "--image-watermark" => {
+                if let Some(v) = args.next() {
+                    startup.image_watermark = Some(v.to_string_lossy().into_owned());
+                }
+            }
             _ if s.starts_with("--") => {}
             _ => startup.files.push(PathBuf::from(arg)),
         }
     }
     startup
 }
+
+/// 让进程按显示器 DPI 感知：否则 Windows 会把 125%/150% 缩放的窗口做位图拉伸，
+/// 界面会按逻辑尺寸排版却画进更小的像素缓冲，右边被裁掉。
+#[cfg(windows)]
+fn enable_dpi_awareness() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
+    }
+    // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    const PER_MONITOR_V2: isize = -4;
+    unsafe {
+        SetProcessDpiAwarenessContext(PER_MONITOR_V2);
+    }
+}
+
+#[cfg(not(windows))]
+fn enable_dpi_awareness() {}
 
 /// 窗口/任务栏图标：编译期嵌入 256px PNG，运行时解码成 egui 的 RGBA。
 fn window_icon() -> Option<egui::IconData> {
@@ -110,6 +136,8 @@ struct App {
     encode_index: usize,
     watermark_on: bool,
     watermark: TextWatermark,
+    wm_image_on: bool,
+    wm_image: ImageWatermark,
     status: String,
     status_bad: bool,
 }
@@ -120,6 +148,7 @@ struct Startup {
     files: Vec<PathBuf>,
     watermark: Option<String>,
     watermark_font: Option<String>,
+    image_watermark: Option<String>,
 }
 
 impl Default for App {
@@ -138,6 +167,8 @@ impl App {
             encode_index: 0,
             watermark_on: false,
             watermark: TextWatermark::default(),
+            wm_image_on: false,
+            wm_image: ImageWatermark::default(),
             status: "把图片拖进来，或者点「添加图片」".into(),
             status_bad: false,
         };
@@ -147,6 +178,10 @@ impl App {
         }
         if let Some(font) = startup.watermark_font {
             app.watermark.font_path = Some(font);
+        }
+        if let Some(img) = startup.image_watermark {
+            app.wm_image_on = true;
+            app.wm_image.path = img;
         }
         if !startup.files.is_empty() {
             app.add_paths(startup.files);
@@ -205,6 +240,11 @@ impl App {
         };
         opts.watermark = if self.watermark_on {
             Some(self.watermark.clone())
+        } else {
+            None
+        };
+        opts.image_watermark = if self.wm_image_on && !self.wm_image.path.trim().is_empty() {
+            Some(self.wm_image.clone())
         } else {
             None
         };
@@ -385,7 +425,7 @@ impl eframe::App for App {
                         ui.horizontal(|ui| {
                             ui.label(label);
                             ui.add(
-                                egui::TextEdit::singleline(value).desired_width(f32::INFINITY),
+                                egui::TextEdit::singleline(value).desired_width(150.0),
                             );
                         });
                     }
@@ -398,7 +438,7 @@ impl eframe::App for App {
                             ui.label("文本");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.watermark.text)
-                                    .desired_width(f32::INFINITY),
+                                    .desired_width(150.0),
                             );
                         });
                         ui.horizontal(|ui| {
@@ -414,7 +454,7 @@ impl eframe::App for App {
                             let resp = ui.add(
                                 egui::TextEdit::singleline(&mut path)
                                     .hint_text("自动")
-                                    .desired_width(f32::INFINITY),
+                                    .desired_width(150.0),
                             );
                             if resp.changed() {
                                 self.watermark.font_path = if path.trim().is_empty() {
@@ -463,10 +503,74 @@ impl eframe::App for App {
                             ui.add(egui::DragValue::new(&mut self.watermark.y_mm).speed(0.5));
                         });
                         ui.label(
-                            egui::RichText::new("提示：内置 Helvetica 只支持英文；中文水印后续版本处理")
+                            egui::RichText::new("中文会用系统字体嵌入子集，可复制可搜索")
                                 .small()
                                 .weak(),
                         );
+                    }
+
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.checkbox(&mut self.wm_image_on, "图片水印");
+                    if self.wm_image_on {
+                        ui.horizontal(|ui| {
+                            ui.label("图片");
+                            let mut path = self.wm_image.path.clone();
+                            let resp = ui.add(
+                                egui::TextEdit::singleline(&mut path)
+                                    .hint_text("logo.png")
+                                    .desired_width(150.0),
+                            );
+                            if resp.changed() {
+                                self.wm_image.path = path;
+                            }
+                            if ui.button("…").clicked() {
+                                if let Some(p) = rfd::FileDialog::new()
+                                    .add_filter("图片", &["png", "jpg", "jpeg", "bmp", "webp"])
+                                    .pick_file()
+                                {
+                                    self.wm_image.path = p.to_string_lossy().into_owned();
+                                }
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("宽度 (mm)");
+                            ui.add(
+                                egui::DragValue::new(&mut self.wm_image.width_mm)
+                                    .range(2.0..=400.0)
+                                    .speed(0.5),
+                            );
+                            ui.label("旋转");
+                            ui.add(
+                                egui::DragValue::new(&mut self.wm_image.rotate_deg)
+                                    .range(-180.0..=180.0)
+                                    .speed(1.0),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("不透明度");
+                            ui.add(
+                                egui::Slider::new(&mut self.wm_image.opacity, 0.02..=1.0)
+                                    .fixed_decimals(2),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("X (mm)");
+                            ui.add(egui::DragValue::new(&mut self.wm_image.x_mm).speed(0.5));
+                            ui.label("Y (mm)");
+                            ui.add(egui::DragValue::new(&mut self.wm_image.y_mm).speed(0.5));
+                        });
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.wm_image.tile, "平铺整页");
+                            if self.wm_image.tile {
+                                ui.label("间距");
+                                ui.add(
+                                    egui::DragValue::new(&mut self.wm_image.gap_mm)
+                                        .range(1.0..=200.0)
+                                        .speed(0.5),
+                                );
+                            }
+                        });
                     }
 
                     ui.add_space(8.0);

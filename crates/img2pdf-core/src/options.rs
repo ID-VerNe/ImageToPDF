@@ -154,12 +154,47 @@ impl Default for TextWatermark {
             text: "%FILENAME%".into(),
             font_size: 20.0,
             color: (0x80, 0x80, 0x80),
-            x_mm: 0.0,
-            y_mm: 0.0,
+            x_mm: 10.0,
+            y_mm: 10.0,
             opacity: 0.5,
             rotate_deg: 0.0,
             expand_variables: true,
             font_path: None,
+        }
+    }
+}
+
+/// 图片水印：一张 logo 图，可单次放置或平铺整页。
+#[derive(Debug, Clone)]
+pub struct ImageWatermark {
+    /// 图片路径（PNG/JPG，带 alpha 的 PNG 会保留透明）
+    pub path: String,
+    /// 水印宽度（毫米），0 表示按页面宽度的 20% 自动
+    pub width_mm: f32,
+    /// 0.0-1.0
+    pub opacity: f32,
+    /// 左下角位置（毫米）
+    pub x_mm: f32,
+    pub y_mm: f32,
+    /// 逆时针旋转角度
+    pub rotate_deg: f32,
+    /// 平铺整页
+    pub tile: bool,
+    /// 平铺间距（毫米）
+    pub gap_mm: f32,
+}
+
+impl Default for ImageWatermark {
+    fn default() -> Self {
+        Self {
+            path: String::new(),
+            width_mm: 40.0,
+            opacity: 0.3,
+            x_mm: 10.0,
+            y_mm: 10.0,
+            rotate_deg: 0.0,
+            tile: false,
+            gap_mm: 10.0,
         }
     }
 }
@@ -198,6 +233,7 @@ pub struct Options {
     /// 为 PDF 添加书签
     pub bookmark: bool,
     pub watermark: Option<TextWatermark>,
+    pub image_watermark: Option<ImageWatermark>,
 }
 
 impl Default for Options {
@@ -222,6 +258,7 @@ impl Default for Options {
             keywords: String::new(),
             bookmark: true,
             watermark: None,
+            image_watermark: None,
         }
     }
 }
@@ -231,3 +268,4 @@ impl Default for Options {
 pub struct InputItem {
     pub path: PathBuf,
 }
+

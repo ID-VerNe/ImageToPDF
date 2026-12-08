@@ -12,7 +12,7 @@ pub mod scan;
 
 pub use engine::{convert, Error, Report};
 pub use options::{
-    ImageEncode, InputItem, Options, PageSize, TextWatermark,
+    ImageEncode, ImageWatermark, InputItem, Options, PageSize, TextWatermark,
 };
 
 use std::path::PathBuf;

@@ -186,6 +186,46 @@ pub fn image_xobject(
     pdf.stream(&extra, data)
 }
 
+/// 写入一个带可选 alpha 通道的 RGB 图像 XObject（alpha 走 `/SMask`），返回对象号。
+/// `rgb` 与 `alpha` 必须是未压缩的 8bit 数据，这里负责 Flate 压缩。
+pub fn image_xobject_rgba(
+    pdf: &mut Pdf,
+    width: u32,
+    height: u32,
+    rgb: &[u8],
+    alpha: Option<&[u8]>,
+) -> u32 {
+    let smask_id = alpha.map(|a| {
+        let extra = format!(
+            "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode",
+            width, height
+        );
+        let data = deflate(a);
+        pdf.stream(&extra, &data)
+    });
+    let mut extra = format!(
+        "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode",
+        width, height
+    );
+    if let Some(id) = smask_id {
+        extra.push_str(&format!(" /SMask {} 0 R", id));
+    }
+    let data = deflate(rgb);
+    pdf.stream(&extra, &data)
+}
+
+/// zlib 压缩（PDF 的 FlateDecode 要求 zlib 包装）。
+pub fn deflate(data: &[u8]) -> Vec<u8> {
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+    let mut out = Vec::with_capacity(data.len() / 2 + 16);
+    let mut enc = ZlibEncoder::new(&mut out, Compression::new(6));
+    enc.write_all(data).ok();
+    enc.finish().ok();
+    out
+}
+
 /// 构造一页的 Content 流：把图像按 `cm` 变换后绘制，可选叠加文字水印。
 pub struct PageContent {
     pub ops: Vec<u8>,
@@ -215,6 +255,38 @@ impl PageContent {
         self.ops.extend_from_slice(
             format!(
                 "q\n{} {} {} {} {} {} cm\n/{} Do\nQ\n",
+                num(a),
+                num(b),
+                num(c),
+                num(d),
+                num(e),
+                num(f),
+                name
+            )
+            .as_bytes(),
+        );
+    }
+
+    /// 带透明度的图像绘制（水印用）：`gs` 是 ExtGState 资源名。
+    pub fn draw_image_gs(
+        &mut self,
+        gs: &str,
+        name: &str,
+        cx: f32,
+        cy: f32,
+        w: f32,
+        h: f32,
+        rotate: f32,
+    ) {
+        let rad = rotate.to_radians();
+        let (sin, cos) = (rad.sin(), rad.cos());
+        let (a, b, c, d) = (w * cos, w * sin, -h * sin, h * cos);
+        let e = cx - (a + c) / 2.0;
+        let f = cy - (b + d) / 2.0;
+        self.ops.extend_from_slice(
+            format!(
+                "q\n/{} gs\n{} {} {} {} {} {} cm\n/{} Do\nQ\n",
+                gs,
                 num(a),
                 num(b),
                 num(c),
